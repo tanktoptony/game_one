@@ -1,6 +1,14 @@
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
+const gravity = 0.8;
+const jumpStrength = -15;
+
+const world = {
+  width: 5000,    // make this as wide as you want the level
+  height: canvas.height
+};
+
 // Set canvas dimensions
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
@@ -12,20 +20,55 @@ const player = {
     width: 30,
     height: 30,
     color: 'purple',
-    speed: 5
+    speed: 5,
+    vx: 0, 
+    vy: 0, 
+    jumping: false
 };
 
-// Container object for platforms
-const gameContainer = document.getElementById('game-container');
+let cameraX = 0;
 
-function createPlatform(x, y, width, height) {
-    const platform = document.createElement('div');
-    platform.classList.add('platform');
-    platform.style.left = '${x}px';
-    platform.style.top = '${y}px';
-    platform.style.width = '${width}px';
-    platform.style.height = '${height}px';
+function updateCamera() {
+  // Keep player in the center-ish of the screen
+  const centerX = canvas.width / 2;
+  cameraX = player.x - centerX;
+
+  // Clamp so camera doesn’t scroll before start or past end
+  if (cameraX < 0) cameraX = 0;
+  if (cameraX > world.width - canvas.width) {
+    cameraX = world.width - canvas.width;
+  }
 }
+
+// Platform randomization and generation
+
+function generateHorizontalPlatforms(count) {
+  const platforms = [];
+  const minWidth = 80;
+  const maxWidth = 200;
+  const minGapX = 120;  // horizontal distance between platforms
+  const maxGapX = 300;
+  const minY = canvas.height - 250;
+  const maxY = canvas.height - 50;
+
+  let currentX = 50;
+
+  for (let i = 0; i < count; i++) {
+    const width = Math.floor(Math.random() * (maxWidth - minWidth)) + minWidth;
+    const x = currentX;
+    const y = Math.floor(Math.random() * (maxY - minY)) + minY;
+
+    platforms.push({ x, y, width, height: 20 });
+
+    currentX += Math.floor(Math.random() * (maxGapX - minGapX)) + minGapX;
+    if (currentX > world.width - 200) break; // stop if too far right
+  }
+
+  return platforms;
+}
+
+const platforms = generateHorizontalPlatforms(40);
+
 
 // Input handling
 let keys = {};
@@ -36,23 +79,26 @@ window.addEventListener('keyup', (e) =>{
     keys[e.key] = false;
 });
 
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !player.jumping) {
+    player.vy = jumpStrength;
+    player.jumping = true;
+  }
+});
+
+
 // Game loop
 
 function gameLoop() {
     update();
     draw();
+    updateCamera();
     requestAnimationFrame(gameLoop);
 }
 
 // Update game state
 
 function update() {
-    if (keys['ArrowUp']) {
-        player.y -= player.speed;
-    }
-    if (keys['ArrowDown']) {
-        player.y += player.speed;
-    }
     if (keys['ArrowLeft']) {
         player.x -= player.speed;
     }
@@ -60,27 +106,56 @@ function update() {
         player.x += player.speed;
     }
 
-// Keep player in bounds
+    // Apply gravity
+    player.vy += gravity;
+    player.y += player.vy;
 
-if (player.x < 0) player.x = 0;
-if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
-if (player.y < 0) player.y = 0;
-if (player.y + player.height > canvas.height) player.y = canvas.height - player.height;
+    if (player.y + player.height > canvas.height) {
+        player.y = canvas.height - player.height;
+        player.vy = 0;
+        player.jumping = false;
+    }
+
+    checkPlatformCollisions();
+    // Keep player in bounds
+
+    if (player.x < 0) player.x = 0;
+    if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
 }
 
 // Draw game elements
 function draw() {
-    // Clear canvas
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw player
-    ctx.fillStyle = player.color;
-    ctx.fillRect(player.x, player.y, player.width, player.height);
+  // Background
+  ctx.fillStyle = "#eee";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Draw a few sample platforms
-    createPlatform(50, 500, 200, 20);
-    createPlatform(250, 400, 150, 20);
-    createPlatform(450, 300, 100, 20);
+  // Platforms
+  ctx.fillStyle = "green";
+  platforms.forEach(p => {
+    ctx.fillRect(p.x - cameraX, p.y, p.width, p.height);
+  });
+
+  // Player
+  ctx.fillStyle = player.color;
+  ctx.fillRect(player.x - cameraX, player.y, player.width, player.height);
+}
+
+
+function checkPlatformCollisions() {
+    platforms.forEach(p => {
+        if (
+            player.x < p.x + p.width &&
+            player.x + player.width > p.x &&
+            player.y + player.height <= p.y &&
+            player.y + player.height + player.vy >= p.y
+        ) {
+            player.y = p.y - player.height;
+            player.vy = 0;
+            player.jumping = false;
+        }
+    });
 }
 
 // Start game
